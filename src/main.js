@@ -1,12 +1,14 @@
 'use strict';
-const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, clipboard, safeStorage, shell, nativeImage, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, clipboard, safeStorage, shell, nativeImage, dialog, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const dns = require('dns').promises;
+const http = require('http');
+const https = require('https');
 const { execFile } = require('child_process');
 const core = require('../lib/core');
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 let win = null, tray = null, quitting = false;
 let prevHwnd = null; // Windows foreground window before we showed
 
@@ -19,9 +21,10 @@ let config = {};
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 560, height: 760, minWidth: 440, minHeight: 560,
-    show: false, frame: false, alwaysOnTop: true, skipTaskbar: true, resizable: true,
-    backgroundColor: '#f5f5f4',
+    width: 460, height: 148, minWidth: 360, minHeight: 120,
+    show: false, frame: false, transparent: true, hasShadow: true,
+    alwaysOnTop: true, skipTaskbar: false, resizable: true,
+    backgroundColor: '#00000000',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   win.loadFile(path.join(__dirname, 'index.html'));
@@ -58,8 +61,12 @@ async function captureSelection() {
   const marker = '\u0001__po_marker_' + Date.now() + '__';
   clipboard.writeText(marker);
   await ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^c')`);
-  await sleep(180);
-  const got = clipboard.readText();
+  let got = marker;
+  for (let i = 0; i < 10; i++) {
+    await sleep(40);
+    got = clipboard.readText();
+    if (got && got !== marker) break;
+  }
   restoreClipboard(saved);
   return got && got !== marker ? got : '';
 }
@@ -78,29 +85,116 @@ async function replaceSelection(text) {
   return { ok: true };
 }
 
+const PS_CARET = `
+Add-Type -Namespace W -Name C -MemberDefinition @'
+using System;
+using System.Runtime.InteropServices;
+[StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+[StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+[StructLayout(LayoutKind.Sequential)] public struct GUITHREADINFO {
+  public int cbSize, flags;
+  public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret;
+  public RECT rcCaret;
+}
+public class CaretHelper {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint tid, ref GUITHREADINFO info);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT pt);
+  public static string GetCaret() {
+    IntPtr fg = GetForegroundWindow();
+    if (fg == IntPtr.Zero) return "";
+    uint pid; uint tid = GetWindowThreadProcessId(fg, out pid);
+    GUITHREADINFO info = new GUITHREADINFO(); info.cbSize = Marshal.SizeOf(info);
+    if (!GetGUIThreadInfo(tid, ref info) || info.hwndCaret == IntPtr.Zero) return "";
+    POINT pt = new POINT(); pt.X = info.rcCaret.Right; pt.Y = info.rcCaret.Top;
+    ClientToScreen(info.hwndCaret, ref pt);
+    return pt.X + "," + pt.Y + "," + (info.rcCaret.Bottom - info.rcCaret.Top);
+  }
+}
+'@;
+[W.C]::GetCaret()`;
+
+function clampAndMoveWindow(anchor) {
+  const display = screen.getDisplayNearestPoint({ x: anchor.x, y: anchor.y });
+  const wa = display.workArea;
+  const [w, h] = win.getSize();
+  let x = anchor.x + 22;
+  let y = anchor.y - 24;
+  if (x + w > wa.x + wa.width - 8) x = anchor.x - w - 22;
+  if (x < wa.x + 8) x = wa.x + wa.width - w - 12;
+  if (y + h > wa.y + wa.height - 8) y = wa.y + wa.height - h - 12;
+  if (y < wa.y + 8) y = wa.y + 8;
+  win.setPosition(Math.round(x), Math.round(y), false);
+}
+
+let hideTimer = null;
+function hideSmooth() {
+  if (!win || !win.isVisible()) return;
+  if (hideTimer) clearTimeout(hideTimer);
+  win.webContents.send('win:state', 'hide');
+  hideTimer = setTimeout(() => {
+    hideTimer = null;
+    if (win) win.hide();
+  }, 135);
+}
+
+function showInstant() {
+  if (!win) return;
+  if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+  if (win.isMinimized()) win.restore();
+  win.webContents.send('win:state', 'show');
+  win.show();
+  win.focus();
+}
+
+function toggleFromClick() {
+  if (!win) return;
+  if (win.isVisible() && win.isFocused()) { hideSmooth(); return; }
+  if (!win.isVisible()) clampAndMoveWindow(screen.getCursorScreenPoint());
+  showInstant();
+}
+
+async function positionNearCaret() {
+  if (!win || process.platform !== 'win32') return;
+  const out = await ps(PS_CARET);
+  const m = out && out.match(/^(-?\d+),(-?\d+),(\d+)$/);
+  if (m) clampAndMoveWindow({ x: Number(m[1]), y: Number(m[2]), h: Number(m[3]) });
+}
+
 async function toggleWindow() {
-  if (win.isVisible()) { win.hide(); return; }
-  const selected = await captureSelection();
-  win.show(); win.focus();
-  if (selected) win.webContents.send('selection', selected);
-  else win.webContents.send('selection', '');
+  if (!win) return;
+  if (win.isVisible()) { hideSmooth(); return; }
+  clampAndMoveWindow(screen.getCursorScreenPoint());
+  showInstant();
+  positionNearCaret().catch(() => {});
+  win.webContents.send('selection', '');
 }
 
 function registerShortcut(accel) {
   globalShortcut.unregisterAll();
-  try { return globalShortcut.register(accel || 'CommandOrControl+Shift+P', toggleWindow); }
+  try { return globalShortcut.register(accel || 'CommandOrControl+Alt+O', toggleWindow); }
   catch (_) { return false; }
 }
 
 // --- model call (main process: avoids CORS, key never enters renderer DOM storage) ---
-async function callModel(messages) {
+async function callModel(messages, temperature) {
   const { baseUrl, model } = config.provider || {};
-  const key = getKey();
+  const isLocalProxy = core.isLocalGateway(baseUrl);
+  const key = getKey() || (isLocalProxy ? 'magpie-local' : '');
   if (!baseUrl || !model || !key) throw new Error('尚未配置 API Key，请在设置里填写，或先用演示模式试流程');
-  const { url, body } = core.buildChatRequest({ baseUrl, model, messages });
+  const { url, body } = core.buildChatRequest({ baseUrl, model, messages, temperature });
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
   try {
-    const res = await fetch(url, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
+    let res;
+    try {
+      res = await fetch(url, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
+    } catch (e) {
+      if (!isLocalProxy) throw e;
+      throw new Error(e.name === 'AbortError'
+        ? 'Magpie 网关 90 秒没返回，可换一个更快的模型或把优化强度调低'
+        : `连不上本机 Magpie 网关（${baseUrl}），确认 Magpie 正在运行`);
+    }
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(`模型接口报错 ${res.status}：${(json.error && json.error.message) || res.statusText}`);
     return core.extractChatContent(json);
@@ -114,26 +208,65 @@ function getKey() {
   } catch (_) { return ''; }
 }
 
-// --- URL context fetch with SSRF guard ---
+// --- URL context fetch with SSRF guard + pinned DNS lookup (mitigates DNS rebinding) ---
+function requestPinned(urlObj, pinnedAddress, pinnedFamily, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const mod = urlObj.protocol === 'https:' ? https : http;
+    const opts = {
+      protocol: urlObj.protocol,
+      hostname: urlObj.hostname,
+      port: urlObj.port || (urlObj.protocol === 'https:' ? 443 : 80),
+      path: urlObj.pathname + urlObj.search,
+      method: 'GET',
+      timeout: timeoutMs,
+      headers: { 'User-Agent': 'PromptOptimizerDesktop/0.2', Host: urlObj.host },
+      lookup: pinnedAddress ? (_h, _o, cb) => cb(null, pinnedAddress, pinnedFamily) : undefined,
+      servername: urlObj.protocol === 'https:' ? urlObj.hostname : undefined,
+    };
+    const req = mod.request(opts, res => {
+      const chunks = [];
+      let total = 0;
+      const limit = 2 * 1024 * 1024;
+      res.on('data', chunk => {
+        total += chunk.length;
+        if (total > limit) { req.destroy(new Error('网页内容超过 2MB 上限')); return; }
+        chunks.push(chunk);
+      });
+      res.on('end', () => resolve({ status: res.statusCode || 0, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('timeout', () => req.destroy(new Error('读取网页超时')));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 async function fetchUrlText(raw) {
   let current = raw;
   for (let hop = 0; hop < 4; hop++) {
     const chk = core.checkUrlAllowed(current);
     if (!chk.ok) throw new Error(chk.error);
-    const host = chk.url.hostname;
-    if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    const host = chk.url.hostname.replace(/^\[|\]$/g, '');
+    let pinnedAddress = null, pinnedFamily = 4;
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':')) {
+      if (core.isPrivateIp(host)) throw new Error('不允许读取私网/环回地址');
+      pinnedAddress = host;
+      pinnedFamily = host.includes(':') ? 6 : 4;
+    } else {
       const addrs = await dns.lookup(host, { all: true }).catch(() => { throw new Error('域名解析失败'); });
       if (!addrs.length || addrs.some(a => core.isPrivateIp(a.address))) throw new Error('该域名解析到私网/环回地址，已拒绝');
+      pinnedAddress = addrs[0].address;
+      pinnedFamily = addrs[0].family || 4;
     }
-    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
-    let res;
-    try { res = await fetch(current, { signal: ctl.signal, redirect: 'manual', headers: { 'User-Agent': 'PromptOptimizerDesktop/0.1' } }); }
-    finally { clearTimeout(t); }
-    if (res.status >= 300 && res.status < 400 && res.headers.get('location')) { current = new URL(res.headers.get('location'), current).href; continue; }
-    if (!res.ok) throw new Error(`网页返回 ${res.status}`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > 2 * 1024 * 1024) throw new Error('网页内容超过 2MB 上限');
-    const html = buf.toString('utf8');
+    const res = await requestPinned(chk.url, pinnedAddress, pinnedFamily, 15000);
+    if (res.status >= 300 && res.status < 400 && res.headers.location) {
+      try { current = new URL(res.headers.location, current).href; }
+      catch (_) { throw new Error('网页重定向地址无效'); }
+      continue;
+    }
+    if (res.status < 200 || res.status >= 300) throw new Error(`网页返回 ${res.status}`);
+    const ct = String(res.headers['content-type'] || '').toLowerCase();
+    if (ct && !/text\/|json|xml|javascript|html|xhtml/.test(ct)) throw new Error(`不支持的网页内容类型：${ct.split(';')[0]}`);
+    const html = res.body.toString('utf8');
     const text = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
       .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
@@ -146,7 +279,7 @@ async function fetchUrlText(raw) {
 
 function setupIpc() {
   ipcMain.handle('app:info', () => ({ version: VERSION, platform: `${process.platform} ${process.arch}`, repoUrl: core.REPO_URL, keyEncrypted: safeStorage.isEncryptionAvailable() }));
-  ipcMain.handle('settings:get', () => ({ provider: config.provider || {}, shortcut: config.shortcut || 'CommandOrControl+Shift+P', hasKey: !!getKey() }));
+  ipcMain.handle('settings:get', () => ({ provider: config.provider || {}, shortcut: config.shortcut || 'CommandOrControl+Alt+O', hasKey: !!getKey() }));
   ipcMain.handle('settings:save', (_e, s) => {
     config.provider = { baseUrl: String(s.baseUrl || ''), model: String(s.model || ''), providerId: String(s.providerId || 'custom') };
     if (s.key) {
@@ -159,12 +292,32 @@ function setupIpc() {
     saveConfig(config);
     return { ok: true, shortcutOk, hasKey: !!getKey(), keyEncrypted: safeStorage.isEncryptionAvailable() };
   });
-  ipcMain.handle('model:call', async (_e, messages) => {
+  ipcMain.handle('model:call', async (_e, messages, temperature) => {
     if (!Array.isArray(messages) || messages.length > 4) throw new Error('请求不合法');
-    return callModel(messages.map(m => ({ role: String(m.role), content: String(m.content).slice(0, 200000) })));
+    return callModel(messages.map(m => ({ role: String(m.role), content: String(m.content).slice(0, 200000) })), Number.isFinite(temperature) ? temperature : undefined);
   });
   ipcMain.handle('context:fetchUrl', (_e, url) => fetchUrlText(String(url || '')));
-  ipcMain.handle('window:hide', () => win.hide());
+  ipcMain.handle('models:list', async (_e, baseUrlArg) => {
+    const raw = String(baseUrlArg || (config.provider && config.provider.baseUrl) || '').trim();
+    if (!/^https?:\/\//i.test(raw)) throw new Error('Base URL 需以 http:// 或 https:// 开头');
+    const baseUrl = raw.replace(/\/+$/, '');
+    const local = core.isLocalGateway(baseUrl);
+    if (!local && !/^https:/i.test(baseUrl)) throw new Error('非本机地址只允许 https');
+    const key = getKey() || (local ? 'magpie-local' : '');
+    if (!local && !key) throw new Error('先保存 API Key 再读取模型列表');
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 10000);
+    try {
+      let res;
+      try { res = await fetch(baseUrl + '/models', { signal: ctl.signal, headers: { Authorization: `Bearer ${key}` } }); }
+      catch (e) { throw new Error(local ? '连不上本机 Magpie 网关，确认 Magpie 正在运行' : '读取模型列表失败：' + (e.message || e)); }
+      if (!res.ok) throw new Error(`读取模型列表失败 ${res.status}`);
+      const ids = core.extractModelIds(await res.json().catch(() => null));
+      if (!ids.length) throw new Error('接口没有返回可用模型');
+      return ids;
+    } finally { clearTimeout(t); }
+  });
+  ipcMain.handle('window:hide', () => hideSmooth());
+  ipcMain.handle('app:quit', () => { quitting = true; app.quit(); });
   ipcMain.handle('clipboard:copy', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
   ipcMain.handle('selection:replace', (_e, text) => replaceSelection(String(text || '')));
   ipcMain.handle('shell:feedback', (_e, category) => {
@@ -183,12 +336,12 @@ app.whenReady().then(() => {
   createWindow(); setupIpc();
   const iconPath = path.join(__dirname, '..', 'assets', 'icon.png');
   tray = new Tray(nativeImage.createFromPath(iconPath));
-  tray.setToolTip('提示词优化（悬浮窗）');
+  tray.setToolTip('Better Prompt');
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '打开 / 隐藏', click: toggleWindow },
+    { label: '打开 / 隐藏', click: toggleFromClick },
     { label: '退出', click: () => { quitting = true; app.quit(); } },
   ]));
-  tray.on('click', toggleWindow);
+  tray.on('click', toggleFromClick);
   if (!registerShortcut(config.shortcut)) {
     dialog.showMessageBox({ message: '全局快捷键注册失败（可能被其他软件占用），请在设置里换一个，或点托盘图标打开。' });
   }

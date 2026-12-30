@@ -3,88 +3,121 @@
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
-<title>提示词优化</title>
+<title>Better Prompt</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div id="dropOverlay">松手把文件/文件夹添加到当前上下文项目</div>
 <header id="titlebar">
-  <span class="logo">✦</span><span class="title">提示词优化</span>
+  <span class="logo" aria-hidden="true">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+      <defs>
+        <linearGradient id="bpPrism" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#c4b5fd"/>
+          <stop offset="100%" stop-color="#38bdf8"/>
+        </linearGradient>
+      </defs>
+      <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z" fill="url(#bpPrism)"/>
+    </svg>
+  </span><span class="title">Better Prompt</span>
   <span id="modeBadge" class="badge">演示模式</span>
   <span class="spacer"></span>
-  <button id="feedbackBtn" class="ghost">反馈</button>
   <button id="settingsBtn" class="ghost">设置</button>
-  <button id="hideBtn" class="ghost">—</button>
+  <button id="hideBtn" class="ghost" title="隐藏">—</button>
+  <button id="closeBtn" class="ghost close-btn" title="退出">×</button>
 </header>
 
 <main id="mainView">
-  <textarea id="input" placeholder="在任意软件选中文字按 Ctrl+Shift+P 唤出，或直接粘贴要优化的提示词…"></textarea>
-  <div class="row actions">
-    <button data-action="optimize" class="primary">优化</button>
-    <button data-action="checkup">体检</button>
-    <button data-action="dual">双版本</button>
-    <button data-action="split">拆任务</button>
-    <button data-action="english">转英文</button>
+  <div class="bar">
+    <textarea id="input" rows="1" placeholder="输入或粘贴要优化的提示词…"></textarea>
+    <div class="bar-controls">
+      <button data-action="optimize" class="primary action-btn">优化</button>
+      <button id="actionMenuBtn" type="button" title="更多功能">⋯</button>
+      <div id="actionPopover" hidden>
+        <button data-action="checkup" type="button">体检</button>
+        <button data-action="dual" type="button">双版</button>
+        <button data-action="split" type="button">拆分</button>
+        <button data-action="english" type="button">英文</button>
+      </div>
+    </div>
   </div>
-  <div class="row strength">
-    <label>优化强度</label>
+  <div class="bar-options">
+    <span class="opt-label">强度</span>
     <input type="range" id="strength" min="0" max="100" step="1" value="50">
     <input type="number" id="strengthNum" min="0" max="100" value="50">
+    <div class="opt-dd" data-target="level">
+      <button type="button" class="opt-dd-btn" id="levelBtn">标准(≤4问) ▾</button>
+      <div class="opt-dd-menu" hidden>
+        <button type="button" data-val="concise">简洁(≤2问)</button>
+        <button type="button" data-val="standard" class="active">标准(≤4问)</button>
+        <button type="button" data-val="full">全面(≤6问)</button>
+      </div>
+      <input type="hidden" id="level" value="standard">
+    </div>
+    <div class="opt-dd" data-target="wordLimit">
+      <button type="button" class="opt-dd-btn" id="wordLimitBtn">不限字数 ▾</button>
+      <div class="opt-dd-menu" hidden>
+        <input type="number" id="wordLimitCustom" class="opt-dd-input" min="10" max="10000" placeholder="自定义字数">
+        <button type="button" data-val="" class="active">不限字数</button>
+        <button type="button" data-val="200">200字</button>
+        <button type="button" data-val="500">500字</button>
+        <button type="button" data-val="1000">1000字</button>
+      </div>
+      <input type="hidden" id="wordLimit" value="">
+    </div>
   </div>
-  <div id="strengthHint" class="hint"></div>
-  <div class="row">
-    <label>提问程度</label>
-    <select id="level"><option value="concise">简洁</option><option value="standard">标准</option><option value="full" selected>全面</option></select>
-    <label>字数</label>
-    <select id="wordLimit"><option value="">不限</option><option>200</option><option>500</option><option>1000</option></select>
-  </div>
+  <div id="strengthHint" class="hint" hidden></div>
 
-  <section id="contextPanel">
-    <button id="contextToggle" class="panelHead">上下文 <span id="contextSummary"></span></button>
+  <section id="contextPanel" hidden>
+    <button id="contextToggle" class="panelHead">▸ 上下文 <span id="contextSummary"></span></button>
     <div id="contextBody" hidden>
       <div class="row">
         <select id="projectSelect"></select>
         <button id="newProject">新建</button>
-        <button id="renameProject">重命名</button>
-        <button id="deleteProject">删除项目</button>
+        <button id="renameProject">改名</button>
+        <button id="deleteProject">删除</button>
       </div>
       <div id="contextList"></div>
-      <textarea id="pasteContext" placeholder="粘贴一段或多段文本（单独一行 --- 分隔多段），或把文件/文件夹拖到窗口任意位置，也可复制文件后 Ctrl+V"></textarea>
+      <textarea id="pasteContext" placeholder="粘贴文本（--- 分隔多段），或拖文件进来"></textarea>
       <div class="row">
         <button id="addPaste">添加文本</button>
-        <button id="addFiles">上传文件</button>
-        <button id="addFolder">选文件夹</button>
+        <button id="addFiles">文件</button>
+        <button id="addFolder">文件夹</button>
         <input type="file" id="fileInput" multiple hidden>
         <input type="file" id="folderInput" webkitdirectory hidden>
       </div>
       <div class="row">
-        <input id="urlInput" placeholder="输入公开网页 URL 读取正文">
+        <input id="urlInput" placeholder="公开网页 URL">
         <button id="addUrl">读取</button>
       </div>
-      <div class="hint">上下文按项目保存在本机；点优化时启用项会随请求发给你配置的模型接口。</div>
     </div>
   </section>
   <div id="status" class="status"></div>
 </main>
 
 <main id="questionView" hidden>
-  <div id="qProgress" class="hint"></div>
-  <h2 id="qTitle"></h2>
-  <div id="qOptions"></div>
-  <input id="qCustom" placeholder="自己写答案（可与点选同时填）">
-  <div class="row">
+  <div class="q-scroll">
+    <div id="qProgress" class="hint"></div>
+    <h2 id="qTitle"></h2>
+    <div id="qOptions"></div>
+    <input id="qCustom" placeholder="自己写答案（可与点选同时填）">
+  </div>
+  <div class="row q-footer">
     <button id="qPrev">上一题</button>
+    <button id="qCancel" class="ghost">取消</button>
     <span class="spacer"></span>
-    <button id="qSkip">够了，直接优化</button>
+    <button id="qSkip">直接优化</button>
     <button id="qNext" class="primary">下一题</button>
   </div>
 </main>
 
 <main id="resultView" hidden>
-  <h2 id="resultTitle">优化结果</h2>
-  <textarea id="resultText"></textarea>
-  <div id="resultExplain" class="explain"></div>
-  <div class="row">
+  <div class="r-scroll">
+    <h2 id="resultTitle">优化结果</h2>
+    <textarea id="resultText"></textarea>
+    <div id="resultExplain" class="explain"></div>
+  </div>
+  <div class="row r-footer">
     <button id="replaceBtn" class="primary">替换原文</button>
     <button id="copyBtn">复制</button>
     <span class="spacer"></span>
@@ -93,19 +126,33 @@
   <div id="resultStatus" class="status"></div>
 </main>
 
+<div id="loadingOverlay" hidden>
+  <div class="loading-track"><div class="loading-bar"></div></div>
+  <div class="loading-row">
+    <span class="loading-spinner"></span>
+    <span id="loadingText">正在优化…</span>
+  </div>
+</div>
+
 <div id="settingsModal" hidden>
   <div class="modalCard">
     <h2>设置</h2>
     <label>模型服务商</label><select id="providerSelect"></select>
     <label>Base URL（OpenAI 兼容）</label><input id="baseUrl" placeholder="https://api.deepseek.com/v1">
-    <label>模型</label><input id="model" placeholder="deepseek-chat">
+    <label>模型</label><input id="model" list="modelList" placeholder="workbuddy/deepseek-v4.1-flash"><datalist id="modelList"></datalist>
     <label>API Key <span id="keyState" class="hint"></span></label>
     <input id="apiKey" type="password" placeholder="只存本机，不上传我们的服务器">
     <div id="keyNote" class="hint"></div>
-    <label>全局快捷键</label><input id="shortcut" placeholder="CommandOrControl+Shift+P">
-    <div class="hint">没填 Key 时自动用本地规则演示模式（能试流程，质量不代表真引擎）。</div>
+    <label>全局快捷键 <span class="hint">（点右侧修改后直接按键，也可手动输入）</span></label>
     <div class="row">
-      <button id="clearKey">清除 Key</button><span class="spacer"></span>
+      <input id="shortcut" placeholder="CommandOrControl+Alt+O">
+      <button id="recordShortcut" type="button">修改</button>
+    </div>
+    <div class="hint">没填 Key 时自动用本地规则演示模式。</div>
+    <div class="row">
+      <button id="clearKey">清除 Key</button>
+      <button id="feedbackBtn" class="ghost">反馈</button>
+      <span class="spacer"></span>
       <button id="settingsCancel">取消</button>
       <button id="settingsSave" class="primary">保存</button>
     </div>

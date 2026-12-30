@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const Core = window.Core;
-let settings = { provider: {}, shortcut: 'CommandOrControl+Shift+P', hasKey: false };
+let settings = { provider: {}, shortcut: 'CommandOrControl+Alt+O', hasKey: false };
 let info = { version: '0.1.0', keyEncrypted: true };
 
 // ---------- context projects (localStorage, this device only) ----------
@@ -26,7 +26,7 @@ function renderContext() {
   $('contextSummary').textContent = items.length ? `· 已启用 ${enabledItems().length}/${items.length} 项，共 ${total} 字` : '· 未添加';
   $('contextList').innerHTML = items.map((i, idx) => `
     <div class="ctxItem">
-      <input type="checkbox" data-act="toggle" data-idx="${idx}" ${i.enabled ? 'checked' : ''} style="width:auto">
+      <input type="checkbox" data-act="toggle" data-idx="${idx}" ${i.enabled ? 'checked' : ''}>
       <span class="name" title="${escapeHtml(i.title)}">${escapeHtml(i.title)}</span>
       <span class="meta">${escapeHtml(i.source || '')} · ${i.content.length} 字</span>
       <button data-act="preview" data-idx="${idx}">预览</button>
@@ -85,17 +85,26 @@ window.addEventListener('paste', e => {
 });
 
 // ---------- engine ----------
-const demoMode = () => !settings.hasKey;
+const demoMode = () => !settings.hasKey && !Core.isLocalGateway(settings.provider && settings.provider.baseUrl);
+function fastHash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
 async function prepareContext() {
   const items = enabledItems();
   const v = Core.validateContext(project().items);
   if (!v.ok) throw new Error(v.error);
   if (!v.needsSummary || demoMode()) return { items, summarized: false };
-  const cacheKey = 'po-summary-' + items.map(i => i.id + i.content.length).join('|');
+  const sig = items.map(i => `${i.id}:${i.content.length}:${fastHash(i.content)}`).join('|');
+  const cacheKey = 'po-summary-' + fastHash(sig);
   const cached = localStorage.getItem(cacheKey);
   if (cached) return { items: [{ title: '上下文摘要', content: cached, enabled: true }], summarized: true };
   setStatus('上下文较长，先摘要压缩…');
-  const summary = await window.api.callModel(Core.buildSummaryMessages(items));
+  const summary = await window.api.callModel(Core.buildSummaryMessages(items), 0.2);
   localStorage.setItem(cacheKey, summary);
   return { items: [{ title: '上下文摘要', content: summary, enabled: true }], summarized: true };
 }
@@ -103,10 +112,11 @@ async function runOptimize(answers) {
   const text = $('input').value.trim();
   const { items, summarized } = await prepareContext();
   if (demoMode()) return window.Demo.optimize(text, answers, items);
+  const { strength, temperature } = Core.strengthParams(Number($('strength').value));
   const raw = await window.api.callModel(Core.buildOptimizeMessages({
     text, answers, context: items, summarized,
-    strength: Number($('strength').value), wordLimit: $('wordLimit').value ? Number($('wordLimit').value) : null,
-  }));
+    strength, wordLimit: $('wordLimit').value ? Number($('wordLimit').value) : null,
+  }), temperature);
   const r = Core.parseModelJson(raw);
   if (!r.optimized) throw new Error('模型没返回优化结果，请重试');
   return r;
@@ -131,7 +141,8 @@ async function runAction(action) {
       let r;
       if (demoMode()) r = window.Demo.action(action, text);
       else {
-        const raw = await window.api.callModel(Core.buildActionMessages({ action, text, context: items, summarized, strength: Number($('strength').value) }));
+        const { strength, temperature } = Core.strengthParams(Number($('strength').value));
+        const raw = await window.api.callModel(Core.buildActionMessages({ action, text, context: items, summarized, strength }), temperature);
         r = Core.parseModelJson(raw);
       }
       showResult({ checkup: '体检结果', dual: '双版本', split: '拆任务', english: '英文版' }[action], { optimized: r.result, explanation: r.explanation, used_context: r.used_context });
@@ -140,7 +151,20 @@ async function runAction(action) {
   } catch (e) { setStatus('没成功：' + e.message, true); }
   finally { setBusy(false); }
 }
-function setBusy(b) { document.querySelectorAll('.actions button').forEach(x => x.disabled = b); }
+function setBusy(b, label) {
+  document.querySelectorAll('.actions button, .action-btn').forEach(x => x.disabled = b);
+  const optBtn = document.querySelector('.action-btn[data-action="optimize"]');
+  const bar = document.querySelector('.bar');
+  const overlay = $('loadingOverlay');
+  const txt = $('loadingText');
+  if (optBtn) {
+    optBtn.classList.toggle('is-loading', b);
+    optBtn.textContent = b ? '优化中…' : '优化';
+  }
+  if (bar) bar.classList.toggle('is-loading', b);
+  if (overlay) overlay.hidden = !b;
+  if (txt && label) txt.textContent = label;
+}
 
 // ---------- questions flow ----------
 let qState = null;
@@ -185,6 +209,14 @@ $('qNext').onclick = () => {
 };
 $('qPrev').onclick = () => { qState.answers[qState.idx].custom = $('qCustom').value.trim(); if (qState.idx > 0) { qState.idx--; renderQuestion(); } };
 $('qSkip').onclick = finishQuestions;
+if ($('qCancel')) {
+  $('qCancel').onclick = () => {
+    qState = null;
+    $('questionView').hidden = true;
+    $('mainView').hidden = false;
+    setStatus('');
+  };
+}
 
 // ---------- result ----------
 function showResult(title, r) {
@@ -203,7 +235,58 @@ $('replaceBtn').onclick = async () => {
 };
 
 // ---------- wiring ----------
-document.querySelectorAll('.actions button').forEach(b => b.onclick = () => runAction(b.dataset.action));
+document.querySelectorAll('.actions button, .action-btn').forEach(b => b.onclick = () => runAction(b.dataset.action));
+if ($('actionMenuBtn') && $('actionPopover')) {
+  const menuBtn = $('actionMenuBtn'), pop = $('actionPopover');
+  menuBtn.onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; };
+  pop.querySelectorAll('button').forEach(b => b.onclick = () => { pop.hidden = true; runAction(b.dataset.action); });
+  document.addEventListener('click', () => { pop.hidden = true; });
+}
+document.querySelectorAll('.opt-dd').forEach(dd => {
+  const btn = dd.querySelector('.opt-dd-btn');
+  const menu = dd.querySelector('.opt-dd-menu');
+  const hidden = dd.querySelector('input[type=hidden]');
+  btn.onclick = e => {
+    e.stopPropagation();
+    const wasHidden = menu.hidden;
+    document.querySelectorAll('.opt-dd-menu').forEach(m => m.hidden = true);
+    menu.hidden = !wasHidden;
+  };
+  menu.querySelectorAll('button').forEach(opt => opt.onclick = e => {
+    e.stopPropagation();
+    hidden.value = opt.dataset.val;
+    btn.textContent = opt.textContent + ' ▾';
+    menu.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === opt));
+    menu.hidden = true;
+    btn.classList.remove('pulse');
+    void btn.offsetWidth;
+    btn.classList.add('pulse');
+  });
+});
+document.addEventListener('click', () => {
+  document.querySelectorAll('.opt-dd-menu').forEach(m => m.hidden = true);
+});
+if ($('wordLimitCustom')) {
+  const inp = $('wordLimitCustom');
+  inp.onclick = e => e.stopPropagation();
+  inp.onkeydown = e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const v = Math.max(10, Math.min(10000, parseInt(inp.value, 10) || 0));
+    if (!v) return;
+    const dd = inp.closest('.opt-dd');
+    const btn = dd.querySelector('.opt-dd-btn');
+    const menu = dd.querySelector('.opt-dd-menu');
+    const hidden = dd.querySelector('input[type=hidden]');
+    hidden.value = String(v);
+    btn.textContent = v + '字 ▾';
+    menu.querySelectorAll('button').forEach(x => x.classList.remove('active'));
+    menu.hidden = true;
+    btn.classList.remove('pulse');
+    void btn.offsetWidth;
+    btn.classList.add('pulse');
+  };
+}
 function syncStrength(v) { v = Math.max(0, Math.min(100, Number(v) || 0)); $('strength').value = v; $('strengthNum').value = v; $('strengthHint').textContent = Core.strengthLabel(v); }
 $('strength').oninput = e => syncStrength(e.target.value);
 $('strengthNum').onchange = e => syncStrength(e.target.value);
@@ -238,25 +321,78 @@ $('addUrl').onclick = async () => {
   catch (e) { setStatus('读取失败：' + e.message, true); }
 };
 $('hideBtn').onclick = () => window.api.hide();
+if ($('closeBtn')) $('closeBtn').onclick = () => window.api.quit();
 window.addEventListener('keydown', e => { if (e.key === 'Escape') window.api.hide(); });
 window.api.onSelection(text => { if (text) { $('input').value = text; setStatus('已捕获选中文字，点「优化」开始'); } $('input').focus(); });
+if (window.api.onWinState) {
+  window.api.onWinState(state => {
+    if (state === 'hide') {
+      document.body.classList.add('is-hiding');
+    } else {
+      document.body.classList.remove('is-hiding');
+    }
+  });
+}
 
 // settings
+let modelListSeq = 0;
+async function refreshModelList() {
+  const seq = ++modelListSeq;
+  const baseUrl = $('baseUrl').value.trim();
+  if (!/^https?:\/\//i.test(baseUrl)) { $('modelList').innerHTML = ''; return; }
+  try {
+    const ids = await window.api.listModels(baseUrl);
+    if (seq !== modelListSeq) return;
+    $('modelList').innerHTML = ids.map(id => `<option value="${escapeHtml(id)}"></option>`).join('');
+  } catch (_) { if (seq === modelListSeq) $('modelList').innerHTML = ''; }
+}
 function renderSettings() {
   $('providerSelect').innerHTML = Core.PROVIDERS.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
-  $('providerSelect').value = settings.provider.providerId || 'deepseek';
-  $('baseUrl').value = settings.provider.baseUrl || Core.PROVIDERS[0].baseUrl;
-  $('model').value = settings.provider.model || Core.PROVIDERS[0].model;
+  const cur = Core.PROVIDERS.find(p => p.id === settings.provider.providerId) || Core.PROVIDERS[0];
+  $('providerSelect').value = cur.id;
+  $('baseUrl').value = settings.provider.baseUrl || cur.baseUrl;
+  const savedModel = settings.provider.model && settings.provider.model !== 'auto' ? settings.provider.model : '';
+  $('model').value = savedModel || cur.model;
   $('shortcut').value = settings.shortcut;
-  $('keyState').textContent = settings.hasKey ? '（已保存，留空不改）' : '（未配置）';
+  $('keyState').textContent = settings.hasKey ? '（已保存，留空不改）' : (Core.isLocalGateway($('baseUrl').value) ? '（本机网关免填）' : '（未配置）');
   $('keyNote').textContent = info.keyEncrypted
     ? 'Key 用系统加密（safeStorage）存本机，只发给你填的模型接口。'
     : '注意：本机系统加密不可用，Key 将以编码形式存本机配置文件，请勿分享该文件。';
-  $('modeBadge').textContent = demoMode() ? '演示模式（未配 Key）' : '已配 Key';
+  $('modeBadge').textContent = demoMode() ? '演示模式' : (settings.hasKey ? '已配 Key' : 'Magpie');
+  $('modeBadge').classList.toggle('live', !demoMode());
+  refreshModelList();
 }
-$('providerSelect').onchange = e => { const p = Core.PROVIDERS.find(x => x.id === e.target.value); if (p && p.baseUrl) { $('baseUrl').value = p.baseUrl; $('model').value = p.model; } };
+$('providerSelect').onchange = e => {
+  const p = Core.PROVIDERS.find(x => x.id === e.target.value);
+  if (p && p.baseUrl) { $('baseUrl').value = p.baseUrl; $('model').value = p.model; }
+  $('keyState').textContent = settings.hasKey ? '（已保存，留空不改）' : (Core.isLocalGateway($('baseUrl').value) ? '（本机网关免填）' : '（未配置）');
+  refreshModelList();
+};
 $('settingsBtn').onclick = () => { renderSettings(); $('settingsModal').hidden = false; };
 $('settingsCancel').onclick = () => { $('settingsModal').hidden = true; };
+let recordingShortcut = false;
+$('recordShortcut').onclick = () => {
+  recordingShortcut = !recordingShortcut;
+  $('recordShortcut').textContent = recordingShortcut ? '请按键…' : '修改';
+  $('recordShortcut').classList.toggle('selected', recordingShortcut);
+  if (recordingShortcut) $('shortcut').focus();
+};
+window.addEventListener('keydown', e => {
+  if (!recordingShortcut) return;
+  if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const mods = [];
+  if (e.ctrlKey || e.metaKey) mods.push('CommandOrControl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  const key = e.key.length === 1 ? e.key.toUpperCase() : (e.key === ' ' ? 'Space' : e.key);
+  if (!mods.length) return;
+  $('shortcut').value = [...mods, key].join('+');
+  recordingShortcut = false;
+  $('recordShortcut').textContent = '修改';
+  $('recordShortcut').classList.remove('selected');
+}, true);
 $('settingsSave').onclick = async () => {
   const r = await window.api.saveSettings({ providerId: $('providerSelect').value, baseUrl: $('baseUrl').value.trim(), model: $('model').value.trim(), key: $('apiKey').value.trim(), shortcut: $('shortcut').value.trim() });
   settings.hasKey = r.hasKey; settings.provider = { providerId: $('providerSelect').value, baseUrl: $('baseUrl').value.trim(), model: $('model').value.trim() };
@@ -278,4 +414,21 @@ $('feedbackCats').onclick = e => { const b = e.target.closest('button'); if (!b)
   settings = await window.api.getSettings();
   syncStrength(50); renderContext(); renderSettings();
   if (demoMode()) setStatus('当前是演示模式：能试完整流程。点右上角「设置」填自己的 API Key 后启用真优化。');
+  else if (!settings.hasKey && Core.isLocalGateway(settings.provider && settings.provider.baseUrl)) setStatus(`已接入 Magpie 本地网关，用 Magpie 里的额度调用 ${settings.provider.model}`, false);
 })();
+
+// Obsidian Prism mouse-following spotlight effect
+document.addEventListener('pointermove', e => {
+  document.body.style.setProperty('--mx', e.clientX + 'px');
+  document.body.style.setProperty('--my', e.clientY + 'px');
+  document.body.style.setProperty('--glow-opacity', '1');
+  const inp = $('input');
+  if (inp) {
+    const r = inp.getBoundingClientRect();
+    inp.style.setProperty('--imx', (e.clientX - r.left) + 'px');
+    inp.style.setProperty('--imy', (e.clientY - r.top) + 'px');
+  }
+});
+document.addEventListener('pointerleave', () => {
+  document.body.style.setProperty('--glow-opacity', '0');
+});

@@ -15,12 +15,15 @@ test('context limits: summary threshold and hard cap', () => {
   assert.equal(core.validateContext([item(130001)]).ok, false);
   assert.equal(core.validateContext([{ ...item(200000), enabled: false }]).ok, true);
 });
-test('strength mapping clamps and labels', () => {
+test('strength mapping clamps, labels, and scales temperature continuously', () => {
   assert.match(core.strengthLabel(0), /最轻/);
   assert.match(core.strengthLabel(50), /标准/);
   assert.match(core.strengthLabel(100), /最强/);
   assert.match(core.strengthLabel(999), /最强/);
   assert.match(core.strengthInstruction(50), /50\/100/);
+  assert.ok(core.strengthParams(0).temperature < core.strengthParams(50).temperature);
+  assert.ok(core.strengthParams(50).temperature < core.strengthParams(100).temperature);
+  assert.equal(core.clampStrength(NaN), 50);
 });
 test('model request build and response parse (mock)', () => {
   const { url, body } = core.buildChatRequest({ baseUrl: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', messages: [{ role: 'user', content: 'hi' }] });
@@ -49,4 +52,16 @@ test('SSRF guard blocks private/loopback/local', () => {
   assert.equal(core.checkUrlAllowed('https://example.com/page').ok, true);
   assert.equal(core.isPrivateIp('8.8.8.8'), false);
   assert.equal(core.isPrivateIp('100.64.0.1'), true);
+});
+test('magpie local gateway: detected as local, real default model, model list parsed', () => {
+  assert.equal(core.isLocalGateway('http://127.0.0.1:3425/v1'), true);
+  assert.equal(core.isLocalGateway('http://localhost:3425/v1/'), true);
+  assert.equal(core.isLocalGateway('https://api.deepseek.com/v1'), false);
+  assert.equal(core.isLocalGateway('http://127.0.0.1.evil.com/v1'), false);
+  const magpie = core.PROVIDERS.find(p => p.id === 'magpie');
+  assert.ok(magpie && magpie.baseUrl === 'http://127.0.0.1:3425/v1');
+  assert.ok(magpie.model && magpie.model !== 'auto');
+  assert.deepEqual(core.extractModelIds({ data: [{ id: 'b/x' }, { id: 'a/y' }, { id: 'a/y' }, {}] }), ['a/y', 'b/x']);
+  assert.deepEqual(core.extractModelIds({ data: [] }), []);
+  assert.deepEqual(core.extractModelIds('nope'), []);
 });
