@@ -8,9 +8,18 @@ const https = require('https');
 const { execFile } = require('child_process');
 const core = require('../lib/core');
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 let win = null, tray = null, quitting = false;
 let prevHwnd = null; // Windows foreground window before we showed
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (win) showInstant();
+  });
+}
 
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 function loadConfig() {
@@ -21,7 +30,7 @@ let config = {};
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 460, height: 148, minWidth: 360, minHeight: 120,
+    width: 460, height: 156, minWidth: 400, minHeight: 152,
     show: false, frame: false, transparent: true, hasShadow: true,
     alwaysOnTop: true, skipTaskbar: false, resizable: true,
     backgroundColor: '#00000000',
@@ -173,7 +182,8 @@ async function toggleWindow() {
 
 function registerShortcut(accel) {
   globalShortcut.unregisterAll();
-  try { return globalShortcut.register(accel || 'CommandOrControl+Alt+O', toggleWindow); }
+  const normalized = String(accel || 'Ctrl+Alt+O').replace(/CommandOrControl/gi, 'Ctrl');
+  try { return globalShortcut.register(normalized, toggleWindow); }
   catch (_) { return false; }
 }
 
@@ -279,7 +289,7 @@ async function fetchUrlText(raw) {
 
 function setupIpc() {
   ipcMain.handle('app:info', () => ({ version: VERSION, platform: `${process.platform} ${process.arch}`, repoUrl: core.REPO_URL, keyEncrypted: safeStorage.isEncryptionAvailable() }));
-  ipcMain.handle('settings:get', () => ({ provider: config.provider || {}, shortcut: config.shortcut || 'CommandOrControl+Alt+O', hasKey: !!getKey() }));
+  ipcMain.handle('settings:get', () => ({ provider: config.provider || {}, shortcut: String(config.shortcut || 'Ctrl+Alt+O').replace(/CommandOrControl/gi, 'Ctrl'), hasKey: !!getKey() }));
   ipcMain.handle('settings:save', (_e, s) => {
     config.provider = { baseUrl: String(s.baseUrl || ''), model: String(s.model || ''), providerId: String(s.providerId || 'custom') };
     if (s.key) {
@@ -318,6 +328,8 @@ function setupIpc() {
   });
   ipcMain.handle('window:hide', () => hideSmooth());
   ipcMain.handle('app:quit', () => { quitting = true; app.quit(); });
+  ipcMain.handle('shortcut:pause', () => { globalShortcut.unregisterAll(); return true; });
+  ipcMain.handle('shortcut:resume', () => registerShortcut(config.shortcut));
   ipcMain.handle('clipboard:copy', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
   ipcMain.handle('selection:replace', (_e, text) => replaceSelection(String(text || '')));
   ipcMain.handle('shell:feedback', (_e, category) => {
@@ -343,7 +355,11 @@ app.whenReady().then(() => {
   ]));
   tray.on('click', toggleFromClick);
   if (!registerShortcut(config.shortcut)) {
-    dialog.showMessageBox({ message: '全局快捷键注册失败（可能被其他软件占用），请在设置里换一个，或点托盘图标打开。' });
+    const fallback = 'Ctrl+Alt+O';
+    if (registerShortcut(fallback)) {
+      config.shortcut = fallback;
+      saveConfig(config);
+    }
   }
   if (process.argv.includes('--show')) { win.show(); }
 });

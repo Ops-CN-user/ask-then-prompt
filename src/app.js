@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const Core = window.Core;
-let settings = { provider: {}, shortcut: 'CommandOrControl+Alt+O', hasKey: false };
+let settings = { provider: {}, shortcut: 'Ctrl+Alt+O', hasKey: false };
 let info = { version: '0.1.0', keyEncrypted: true };
 
 // ---------- context projects (localStorage, this device only) ----------
@@ -369,13 +369,24 @@ $('providerSelect').onchange = e => {
   refreshModelList();
 };
 $('settingsBtn').onclick = () => { renderSettings(); $('settingsModal').hidden = false; };
-$('settingsCancel').onclick = () => { $('settingsModal').hidden = true; };
+const closeSettings = () => {
+  if (recordingShortcut) { recordingShortcut = false; $('recordShortcut').textContent = '修改'; $('recordShortcut').classList.remove('selected'); if (window.api.resumeShortcut) window.api.resumeShortcut(); }
+  $('settingsModal').hidden = true;
+};
+$('settingsCancel').onclick = closeSettings;
+if ($('settingsCloseX')) $('settingsCloseX').onclick = closeSettings;
+$('settingsModal').onclick = e => { if (e.target === $('settingsModal')) closeSettings(); };
 let recordingShortcut = false;
 $('recordShortcut').onclick = () => {
   recordingShortcut = !recordingShortcut;
   $('recordShortcut').textContent = recordingShortcut ? '请按键…' : '修改';
   $('recordShortcut').classList.toggle('selected', recordingShortcut);
-  if (recordingShortcut) $('shortcut').focus();
+  if (recordingShortcut) {
+    if (window.api.pauseShortcut) window.api.pauseShortcut();
+    $('shortcut').focus();
+  } else {
+    if (window.api.resumeShortcut) window.api.resumeShortcut();
+  }
 };
 window.addEventListener('keydown', e => {
   if (!recordingShortcut) return;
@@ -383,7 +394,7 @@ window.addEventListener('keydown', e => {
   e.preventDefault();
   e.stopPropagation();
   const mods = [];
-  if (e.ctrlKey || e.metaKey) mods.push('CommandOrControl');
+  if (e.ctrlKey || e.metaKey) mods.push('Ctrl');
   if (e.altKey) mods.push('Alt');
   if (e.shiftKey) mods.push('Shift');
   const key = e.key.length === 1 ? e.key.toUpperCase() : (e.key === ' ' ? 'Space' : e.key);
@@ -392,6 +403,7 @@ window.addEventListener('keydown', e => {
   recordingShortcut = false;
   $('recordShortcut').textContent = '修改';
   $('recordShortcut').classList.remove('selected');
+  if (window.api.resumeShortcut) window.api.resumeShortcut();
 }, true);
 $('settingsSave').onclick = async () => {
   const r = await window.api.saveSettings({ providerId: $('providerSelect').value, baseUrl: $('baseUrl').value.trim(), model: $('model').value.trim(), key: $('apiKey').value.trim(), shortcut: $('shortcut').value.trim() });

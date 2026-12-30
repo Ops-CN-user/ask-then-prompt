@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('api', {
   listModels: baseUrl => ipcRenderer.invoke('models:list', baseUrl),
   hide: () => ipcRenderer.invoke('window:hide'),
   quit: () => ipcRenderer.invoke('app:quit'),
+  pauseShortcut: () => ipcRenderer.invoke('shortcut:pause'),
+  resumeShortcut: () => ipcRenderer.invoke('shortcut:resume'),
   copy: text => ipcRenderer.invoke('clipboard:copy', text),
   replace: text => ipcRenderer.invoke('selection:replace', text),
   feedback: category => ipcRenderer.invoke('shell:feedback', category),
