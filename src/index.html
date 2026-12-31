@@ -7,7 +7,11 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div id="dropOverlay">松手把文件/文件夹添加到当前上下文项目</div>
+<div id="dropOverlay">
+  <span class="dropOverlayBadge" aria-hidden="true">＋</span>
+  <strong>松手添加为上下文</strong>
+  <span>文件或文件夹会加入当前项目</span>
+</div>
 <header id="titlebar">
   <span class="logo" aria-hidden="true">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
@@ -28,16 +32,20 @@
 </header>
 
 <main id="mainView">
-  <div class="bar">
+  <div class="bar" id="promptBar">
+    <div id="composerAttachments" hidden aria-label="已附加的上下文"></div>
     <textarea id="input" rows="1" placeholder="输入或粘贴要优化的提示词…"></textarea>
-    <div class="bar-controls">
-      <button data-action="optimize" class="primary action-btn">优化</button>
-      <button id="actionMenuBtn" type="button" title="更多功能">⋯</button>
-      <div id="actionPopover" hidden>
-        <button data-action="checkup" type="button">体检</button>
-        <button data-action="dual" type="button">双版</button>
-        <button data-action="split" type="button">拆分</button>
-        <button data-action="english" type="button">英文</button>
+    <div class="bar-footer">
+      <span class="spacer"></span>
+      <div class="bar-controls">
+        <button data-action="optimize" class="primary action-btn">优化</button>
+        <button id="actionMenuBtn" type="button" title="更多功能">⋯</button>
+        <div id="actionPopover" hidden>
+          <button data-action="checkup" type="button">体检</button>
+          <button data-action="dual" type="button">双版</button>
+          <button data-action="split" type="button">拆分</button>
+          <button data-action="english" type="button">英文</button>
+        </div>
       </div>
     </div>
   </div>
@@ -68,7 +76,7 @@
   </div>
   <div id="strengthHint" class="hint" hidden></div>
 
-  <section id="contextPanel" hidden>
+  <section id="contextPanel">
     <button id="contextToggle" class="panelHead">▸ 上下文 <span id="contextSummary"></span></button>
     <div id="contextBody" hidden>
       <div class="row">
@@ -78,7 +86,7 @@
         <button id="deleteProject">删除</button>
       </div>
       <div id="contextList"></div>
-      <textarea id="pasteContext" placeholder="粘贴文本（--- 分隔多段），或拖文件进来"></textarea>
+      <textarea id="pasteContext" placeholder="或粘贴文本（单独一行 --- 分隔多段）"></textarea>
       <div class="row">
         <button id="addPaste">添加文本</button>
         <button id="addFiles">文件</button>

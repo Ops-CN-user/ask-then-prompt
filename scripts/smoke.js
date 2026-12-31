@@ -17,8 +17,8 @@ ipcMain.handle('shell:feedback', () => {});
 ipcMain.handle('shell:openHttps', () => {});
 
 app.whenReady().then(async () => {
-  const win = new BrowserWindow({ width: 560, height: 760, show: true, frame: false,
-    webPreferences: { preload: path.join(__dirname, '..', 'src', 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  const win = new BrowserWindow({ width: 400, height: 240, show: true, frame: false,
+    webPreferences: { partition: 'smoke-' + Date.now(), preload: path.join(__dirname, '..', 'src', 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   const errors = [];
   win.webContents.on('console-message', (_e, level, msg) => { if (level >= 2) errors.push(msg); });
   await win.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
@@ -32,6 +32,48 @@ app.whenReady().then(async () => {
     const out = {};
     out.title = document.querySelector('.title').textContent;
     out.badge = document.getElementById('modeBadge').textContent;
+    const layoutIds = ['titlebar', 'promptBar', 'strength', 'levelBtn', 'wordLimitBtn', 'contextPanel', 'status'];
+    out.layout = Object.fromEntries(layoutIds.map(id => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      return [id, { left: r.left, top: r.top, right: r.right, bottom: r.bottom }];
+    }));
+    out.noOverflowX = document.documentElement.scrollWidth <= innerWidth;
+    out.allInViewport = Object.values(out.layout).every(r =>
+      r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5);
+    out.contextPanelVisible = !document.getElementById('contextPanel').hidden;
+    const dt = new DataTransfer();
+    dt.items.add(new File(['项目背景第一段'], '项目背景.txt', { type: 'text/plain' }));
+    dt.items.add(new File(['项目背景第二段'], '需求说明.md', { type: 'text/markdown' }));
+    const zone = document.getElementById('promptBar');
+    zone.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    out.noLayoutJump = document.getElementById('contextBody').hidden;
+    out.dropActive = zone.classList.contains('is-drop-target') && document.body.classList.contains('dragging');
+    zone.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    await new Promise(r => setTimeout(r, 300));
+    out.dropCleared = !zone.classList.contains('is-drop-target') && !document.body.classList.contains('dragging');
+    out.contextSummary = document.getElementById('contextSummary').textContent;
+    out.attachCards = document.querySelectorAll('#composerAttachments .attachmentCard').length;
+    out.attachNames = [...document.querySelectorAll('#composerAttachments .attachmentSource span')]
+      .map(el => el.textContent);
+    out.statusText = document.getElementById('status').textContent;
+    out.allInViewportAfterDrop = [...document.querySelectorAll('#mainView > *')]
+      .filter(el => getComputedStyle(el).display !== 'none')
+      .every(el => {
+        const r = el.getBoundingClientRect();
+        return r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5;
+      });
+    document.getElementById('status').className = 'status error';
+    document.getElementById('status').textContent = '没成功：这是一个用来检查最小窗口布局的错误提示。';
+    out.longStatusAllInViewport = [...document.querySelectorAll('#mainView > *')]
+      .filter(el => getComputedStyle(el).display !== 'none')
+      .every(el => {
+        const r = el.getBoundingClientRect();
+        return r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5;
+      });
+    out.contextPersisted = JSON.parse(localStorage.getItem('po-context')).projects[0].items.length === 2;
+    document.getElementById('contextToggle').click();
+    out.contextBodyVisible = !document.getElementById('contextBody').hidden;
+    document.getElementById('contextToggle').click();
     document.getElementById('input').value = '帮我写个脚本每天抓数据';
     document.querySelector('[data-action=optimize]').click();
     await new Promise(r => setTimeout(r, 600));
@@ -45,6 +87,12 @@ app.whenReady().then(async () => {
     return out;
   })()`);
   console.log(JSON.stringify({ checks, consoleErrors: errors }, null, 2));
-  const ok = checks.questionVisible && checks.resultVisible && errors.length === 0;
+  const ok = checks.noOverflowX && checks.allInViewport && checks.allInViewportAfterDrop && checks.longStatusAllInViewport &&
+    checks.contextPanelVisible && checks.noLayoutJump && checks.dropActive &&
+    checks.dropCleared && checks.contextBodyVisible && checks.contextPersisted &&
+    checks.attachCards === 2 &&
+    checks.attachNames.includes('项目背景.txt') && checks.attachNames.includes('需求说明.md') &&
+    /2\/2/.test(checks.contextSummary) &&
+    checks.questionVisible && checks.resultVisible && errors.length === 0;
   app.exit(ok ? 0 : 1);
 });

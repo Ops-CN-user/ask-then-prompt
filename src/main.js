@@ -8,7 +8,7 @@ const https = require('https');
 const { execFile } = require('child_process');
 const core = require('../lib/core');
 
-const VERSION = '0.2.1';
+const VERSION = '0.2.2';
 let win = null, tray = null, quitting = false;
 let prevHwnd = null; // Windows foreground window before we showed
 
@@ -30,7 +30,7 @@ let config = {};
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 460, height: 156, minWidth: 400, minHeight: 152,
+    width: 460, height: 240, minWidth: 400, minHeight: 240,
     show: false, frame: false, transparent: true, hasShadow: true,
     alwaysOnTop: true, skipTaskbar: false, resizable: true,
     backgroundColor: '#00000000',

@@ -89,28 +89,29 @@ body::before {
   position: sticky;
   top: 0;
   z-index: 10;
+  height: 30px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  gap: 5px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--line);
   border-radius: 14px 14px 0 0;
   background: rgba(18, 19, 26, 0.62);
   backdrop-filter: blur(20px);
 }
-#titlebar button { -webkit-app-region: no-drag; }
+#titlebar button { -webkit-app-region: no-drag; padding: 3px 8px; font-size: 11.5px; }
 .logo {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 7px;
+  border-radius: 6px;
   background: linear-gradient(145deg, rgba(167, 139, 250, 0.20), rgba(56, 189, 248, 0.14));
   border: 1px solid rgba(167, 139, 250, 0.36);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 12px rgba(139, 92, 246, 0.22);
 }
-.title { font-weight: 600; letter-spacing: 0.02em; font-size: 13px; color: #f8fafc; }
+.title { font-weight: 600; letter-spacing: 0.02em; font-size: 12.5px; color: #f8fafc; }
 .badge {
   font-size: 10.5px;
   color: var(--ink-secondary);
@@ -136,49 +137,153 @@ body::before {
 .spacer { flex: 1; }
 
 main {
-  padding: 8px 10px 10px;
+  padding: 5px 8px 6px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  height: calc(100vh - 41px);
+  gap: 4px;
+  height: calc(100vh - 30px);
 }
 .bar {
   flex: 1;
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
   background: var(--surface-input);
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 8px 8px 8px 12px;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  padding: 5px 6px 5px 9px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
 }
 .bar:hover, .bar:focus-within {
   border-color: rgba(167, 139, 250, 0.42);
   box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.14);
 }
+.bar.is-drop-target {
+  border-color: rgba(167, 139, 250, 0.72);
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.10), rgba(56, 189, 248, 0.06)), var(--surface-input);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.14), 0 0 24px rgba(56, 189, 248, 0.10);
+}
 .bar #input {
   flex: 1;
-  height: 100%;
-  min-height: 36px;
+  height: auto;
+  min-height: 28px;
   border: none;
   background: transparent;
   box-shadow: none;
-  padding: 4px 2px;
+  padding: 3px 2px;
   resize: none;
-  font-size: 13.5px;
-  line-height: 1.45;
+  font-size: 13px;
+  line-height: 1.35;
 }
 .bar #input:focus, .bar #input:hover { border: none; box-shadow: none; background: transparent; }
+#composerAttachments {
+  display: flex;
+  gap: 8px;
+  flex: none;
+  overflow-x: auto;
+  padding: 2px 1px 3px;
+}
+.attachmentCard {
+  position: relative;
+  flex: 0 0 92px;
+  height: 92px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(8, 9, 13, 0.86);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+.attachmentCard:hover,
+.attachmentCard:focus-visible {
+  border-color: rgba(167, 139, 250, 0.48);
+  background: rgba(14, 15, 21, 0.94);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 18px rgba(0, 0, 0, 0.28);
+  transform: translateY(-1px);
+}
+.attachmentIcon {
+  position: absolute;
+  left: 50%;
+  top: 37px;
+  width: 28px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid rgba(243, 244, 246, 0.78);
+  border-radius: 5px;
+}
+.attachmentIcon::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 7px;
+  height: 1.5px;
+  border-radius: 2px;
+  background: rgba(243, 244, 246, 0.54);
+  box-shadow: 0 -5px 0 rgba(243, 244, 246, 0.54);
+}
+.attachmentSource {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 9px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  color: var(--ink-secondary);
+  font-size: 10.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.attachmentSource i {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: inline-block;
+  border-radius: 4px;
+  background: linear-gradient(145deg, rgba(167, 139, 250, 0.95), rgba(56, 189, 248, 0.85));
+  box-shadow: 0 0 8px rgba(139, 92, 246, 0.32);
+}
+.attachmentSource span { overflow: hidden; text-overflow: ellipsis; }
+.attachmentRemove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 50%;
+  background: rgba(10, 11, 16, 0.88);
+  box-shadow: none;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0.48;
+}
+.attachmentCard:hover .attachmentRemove,
+.attachmentCard:focus-within .attachmentRemove,
+.attachmentRemove:hover {
+  opacity: 1;
+  border-color: rgba(248, 113, 113, 0.34);
+  color: #fecaca;
+}
+.bar-footer { display: flex; align-items: center; gap: 6px; min-height: 27px; }
 .bar-controls { position: relative; display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
 .bar-controls .action-btn {
-  padding: 6px 14px;
-  font-size: 12.5px;
-  border-radius: 9px;
+  padding: 4px 11px;
+  font-size: 12px;
+  border-radius: 8px;
 }
 #actionMenuBtn {
-  width: 34px;
-  height: 31px;
+  width: 31px;
+  height: 27px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -256,18 +361,18 @@ main {
 .bar-options {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 4px 0;
+  gap: 4px;
+  padding: 1px 2px 0;
   flex-shrink: 0;
 }
 .bar-options .opt-label {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--ink-muted);
   white-space: nowrap;
 }
 .bar-options input[type=range] {
   flex: 1;
-  min-width: 70px;
+  min-width: 62px;
   accent-color: #a78bfa;
   padding: 0;
   border: none;
@@ -276,9 +381,9 @@ main {
   cursor: pointer;
 }
 .bar-options input[type=number] {
-  width: 42px;
-  padding: 2px 4px;
-  font-size: 11px;
+  width: 38px;
+  padding: 1px 3px;
+  font-size: 10.5px;
   text-align: center;
   border-radius: 6px;
   font-variant-numeric: tabular-nums;
@@ -293,8 +398,8 @@ main {
 }
 .opt-dd { position: relative; flex-shrink: 0; }
 .opt-dd-btn {
-  padding: 2px 7px;
-  font-size: 11px;
+  padding: 2px 6px;
+  font-size: 10.5px;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--line);
@@ -398,9 +503,9 @@ main {
 #status.error {
   display: block;
   color: var(--danger);
-  font-size: 11px;
-  line-height: 1.3;
-  padding: 0 4px;
+  font-size: 10.5px;
+  line-height: 1.25;
+  padding: 0 3px;
 }
 
 textarea, input, select {
@@ -516,7 +621,7 @@ button.selected {
 
 #contextPanel {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 9px;
   background: rgba(255, 255, 255, 0.03);
   overflow: hidden;
 }
@@ -527,21 +632,28 @@ button.selected {
   box-shadow: none;
   background: transparent;
   font-weight: 600;
-  font-size: 12.5px;
-  padding: 8px 10px;
+  font-size: 12px;
+  padding: 5px 8px;
   border-radius: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 .panelHead:hover:not(:disabled) { background: rgba(255, 255, 255, 0.05); }
-#contextSummary { font-weight: 400; color: var(--ink-muted); font-size: 11.5px; }
+#contextSummary { font-weight: 400; color: var(--ink-muted); font-size: 11px; }
 #contextBody {
-  padding: 8px 10px 10px;
+  padding: 7px 8px 8px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   border-top: 1px solid var(--line);
+}
+#contextList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 138px;
+  overflow-y: auto;
 }
 .ctxItem {
   display: flex;
@@ -672,6 +784,7 @@ button.selected {
 #qOptions { display: flex; flex-direction: column; gap: 7px; }
 #qOptions button { text-align: left; padding: 9px 12px; white-space: normal; }
 h2 { font-size: 14.5px; font-weight: 600; margin: 0 0 2px; color: #f8fafc; }
+.modal-head h2 { margin: 0; }
 .explain {
   color: var(--ink-secondary);
   font-size: 12px;
@@ -705,7 +818,6 @@ h2 { font-size: 14.5px; font-weight: 600; margin: 0 0 2px; color: #f8fafc; }
   gap: 6px;
   box-shadow: var(--prism-glow), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
-.modal-head h2 { margin: 0; }
 .modal-head {
   position: sticky;
   top: -14px;
@@ -729,15 +841,46 @@ h2 { font-size: 14.5px; font-weight: 600; margin: 0 0 2px; color: #f8fafc; }
   inset: 8px;
   z-index: 50;
   display: none;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: rgba(14, 15, 22, 0.90);
-  border: 1.5px dashed var(--prism-a);
+  gap: 6px;
+  text-align: center;
+  background:
+    radial-gradient(260px circle at 50% 45%, rgba(139, 92, 246, 0.16), transparent 70%),
+    rgba(12, 13, 18, 0.90);
+  border: 1px solid rgba(167, 139, 250, 0.42);
   border-radius: 14px;
-  font-size: 14px;
-  font-weight: 500;
   color: var(--ink);
   pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04), 0 12px 36px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(18px);
 }
+.dropOverlayBadge {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 2px;
+  border: 1px solid rgba(167, 139, 250, 0.46);
+  border-radius: 50%;
+  background: linear-gradient(145deg, rgba(167, 139, 250, 0.20), rgba(56, 189, 248, 0.12));
+  color: #e9d5ff;
+  font-size: 23px;
+  line-height: 1;
+  box-shadow: 0 0 22px rgba(139, 92, 246, 0.20);
+}
+#dropOverlay strong { font-size: 15px; font-weight: 600; }
+#dropOverlay > span:last-child { color: var(--ink-muted); font-size: 11.5px; }
 body.dragging #dropOverlay { display: flex; }
 [hidden] { display: none !important; }
+
+@media (max-height: 280px) {
+  #composerAttachments { gap: 6px; padding: 1px 1px 2px; }
+  .attachmentCard { flex-basis: 62px; height: 62px; border-radius: 10px; }
+  .attachmentIcon { top: 24px; width: 21px; height: 25px; border-width: 1.25px; }
+  .attachmentIcon::after { left: 4px; right: 4px; bottom: 5px; box-shadow: 0 -4px 0 rgba(243, 244, 246, 0.54); }
+  .attachmentSource { left: 6px; right: 6px; bottom: 5px; gap: 4px; font-size: 9.5px; }
+  .attachmentSource i { width: 10px; height: 10px; border-radius: 3px; }
+  .attachmentRemove { top: 4px; right: 4px; width: 17px; height: 17px; font-size: 12px; }
+}

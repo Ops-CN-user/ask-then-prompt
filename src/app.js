@@ -22,8 +22,16 @@ function renderContext() {
   sel.innerHTML = store.projects.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
   sel.value = store.current;
   const items = project().items;
-  const total = enabledItems().reduce((n, i) => n + i.content.length, 0);
-  $('contextSummary').textContent = items.length ? `· 已启用 ${enabledItems().length}/${items.length} 项，共 ${total} 字` : '· 未添加';
+  const active = enabledItems();
+  const total = active.reduce((n, i) => n + i.content.length, 0);
+  $('contextSummary').textContent = items.length ? `· 已启用 ${active.length}/${items.length} 项，共 ${total} 字` : '· 未添加';
+  $('composerAttachments').hidden = !active.length;
+  $('composerAttachments').innerHTML = active.map(i => `
+    <div class="attachmentCard" role="button" tabindex="0" data-item-id="${escapeHtml(i.id)}" title="${escapeHtml(i.title)}">
+      <button type="button" class="attachmentRemove" data-attach-remove data-item-id="${escapeHtml(i.id)}" aria-label="移除 ${escapeHtml(i.title)}">×</button>
+      <span class="attachmentIcon" aria-hidden="true"></span>
+      <span class="attachmentSource"><i></i><span>${escapeHtml(i.title)}</span></span>
+    </div>`).join('');
   $('contextList').innerHTML = items.map((i, idx) => `
     <div class="ctxItem">
       <input type="checkbox" data-act="toggle" data-idx="${idx}" ${i.enabled ? 'checked' : ''}>
@@ -53,18 +61,47 @@ async function addFiles(files) {
     try { ok.push(await window.Parse.parseFile(f)); }
     catch (e) { if (!f.webkitRelativePath) errors.push(e.message); }
   }
-  if (ok.length) { addItems(ok); setStatus(`已添加 ${ok.length} 个文件到「${project().name}」`); $('contextBody').hidden = false; }
+  if (ok.length) { addItems(ok); setStatus(`已添加 ${ok.length} 个文件到「${project().name}」`); }
   if (errors.length) setStatus(errors.join('\n'), true);
   if (!ok.length && !errors.length) setStatus('没有可添加的文件（已跳过 node_modules/.git 等目录与不支持格式）', true);
 }
 
+function setContextOpen(open) {
+  $('contextBody').hidden = !open;
+  $('contextToggle').firstChild.textContent = open ? '▾ 上下文 ' : '▸ 上下文 ';
+}
+function isFileDrag(e) {
+  return [...(e.dataTransfer && e.dataTransfer.types || [])].includes('Files');
+}
+function setDropActive(active) {
+  document.body.classList.toggle('dragging', active);
+  $('promptBar').classList.toggle('is-drop-target', active);
+}
+function previewContextItem(item) {
+  if (!item) return;
+  setStatus(`《${item.title}》预览：\n${item.content.slice(0, 600)}${item.content.length > 600 ? '…' : ''}`);
+}
+
 // drag & drop files/folders anywhere
 let dragDepth = 0;
-window.addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); });
-window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
-window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('dragenter', e => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  setDropActive(true);
+});
+window.addEventListener('dragleave', e => {
+  if (!isFileDrag(e)) return;
+  if (--dragDepth <= 0) { dragDepth = 0; setDropActive(false); }
+});
+window.addEventListener('dragover', e => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
 window.addEventListener('drop', async e => {
-  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  if (!isFileDrag(e) && !(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length)) return;
+  e.preventDefault(); dragDepth = 0; setDropActive(false);
   const files = [];
   const entries = [...(e.dataTransfer.items || [])].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
   async function walk(entry, prefix) {
@@ -290,7 +327,7 @@ if ($('wordLimitCustom')) {
 function syncStrength(v) { v = Math.max(0, Math.min(100, Number(v) || 0)); $('strength').value = v; $('strengthNum').value = v; $('strengthHint').textContent = Core.strengthLabel(v); }
 $('strength').oninput = e => syncStrength(e.target.value);
 $('strengthNum').onchange = e => syncStrength(e.target.value);
-$('contextToggle').onclick = () => { $('contextBody').hidden = !$('contextBody').hidden; };
+$('contextToggle').onclick = () => setContextOpen($('contextBody').hidden);
 $('projectSelect').onchange = e => { store.current = e.target.value; saveStore(); renderContext(); };
 $('newProject').onclick = () => { const name = prompt('新项目名'); if (!name) return; const id = 'p' + Date.now(); store.projects.push({ id, name, items: [] }); store.current = id; saveStore(); renderContext(); };
 $('renameProject').onclick = () => { const name = prompt('项目名', project().name); if (!name) return; project().name = name; saveStore(); renderContext(); };
@@ -301,8 +338,22 @@ $('contextList').onclick = e => {
   const item = project().items[Number(el.dataset.idx)]; if (!item) return;
   if (el.dataset.act === 'toggle') item.enabled = box.checked;
   if (el.dataset.act === 'del') project().items = project().items.filter(i => i !== item);
-  if (el.dataset.act === 'preview') { setStatus(`《${item.title}》预览：\n${item.content.slice(0, 600)}${item.content.length > 600 ? '…' : ''}`); return; }
+  if (el.dataset.act === 'preview') { previewContextItem(item); return; }
   saveStore(); renderContext();
+};
+$('composerAttachments').onclick = e => {
+  const remove = e.target.closest('[data-attach-remove]');
+  if (remove) {
+    project().items = project().items.filter(i => i.id !== remove.dataset.itemId);
+    saveStore(); renderContext(); return;
+  }
+  const card = e.target.closest('.attachmentCard');
+  if (card) previewContextItem(project().items.find(i => i.id === card.dataset.itemId));
+};
+$('composerAttachments').onkeydown = e => {
+  if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.classList.contains('attachmentCard')) return;
+  e.preventDefault();
+  previewContextItem(project().items.find(i => i.id === e.target.dataset.itemId));
 };
 $('addPaste').onclick = () => {
   const parts = Core.splitContextText($('pasteContext').value);
